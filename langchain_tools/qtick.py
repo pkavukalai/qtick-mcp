@@ -6,7 +6,36 @@ from datetime import datetime, timedelta
 import dateparser
 import re
 from zoneinfo import ZoneInfo
-from langchain.tools import StructuredTool
+# StructuredTool may not be present in older/newer langchain installs.
+try:
+    from langchain.tools import StructuredTool
+except Exception:
+    # Minimal fallback: try to build real tools using langchain_core.tools.tool if available.
+    try:
+        from langchain_core.tools import tool as lc_tool_decorator
+
+        def _mk_tool(func, name: str, description: str, args_schema=None):
+            # wrap the callable with the langchain_core.tools.tool decorator so it becomes a tool
+            decorator_factory = lc_tool_decorator(name, description=description)
+            tool_obj = decorator_factory(func)
+            return tool_obj
+
+    except Exception:
+        # Last-resort: return a callable wrapper that directly calls the func
+        def _mk_tool(func, name: str, description: str, args_schema=None):
+            def _wrapped(*args, **kwargs):
+                return func(*args, **kwargs)
+
+            # attach metadata
+            _wrapped.name = name
+            _wrapped.description = description
+            _wrapped.args_schema = args_schema
+            return _wrapped
+
+    class StructuredTool:
+        @staticmethod
+        def from_function(name: str, description: str, func, args_schema=None):
+            return _mk_tool(func, name=name, description=description, args_schema=args_schema)
 
 MCP_BASE = "http://localhost:8000"
 
